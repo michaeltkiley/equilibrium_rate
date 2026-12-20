@@ -36,6 +36,8 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Ingest FRED data
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python3 scripts/00_ingest_fred.py
 
       - name: Ingest Laubach-Williams
@@ -48,6 +50,8 @@ jobs:
         run: python3 scripts/01_build_benchmarks.py
 
       - name: Build page
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python3 scripts/02_build_page.py --rstar-file output_gap/rstar/outputs/rstar.csv
 
       - name: Commit and push

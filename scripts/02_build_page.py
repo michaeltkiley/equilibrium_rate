@@ -17,6 +17,8 @@ import json
 from datetime import date
 from pathlib import Path
 
+import os
+import sys
 import requests
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -27,6 +29,26 @@ RSTAR_DEFAULT = PROJECT_DIR.parent / "rstar" / "outputs" / "rstar.csv"
 BENCHMARKS_DEFAULT = PROJECT_DIR / "outputs" / "rstar_benchmarks.csv"
 
 FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+
+FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
+
+
+def fred_csv_text(series_id: str) -> str:
+    """Two-column CSV (date, value; '.' = missing) for one FRED series. With FRED_API_KEY set it comes from the keyed API, because
+    the no-key fredgraph.csv endpoint has answered HTTP 403 to GitHub's runners since Dec 2026; without a key, or if the API
+    fails, it comes from fredgraph.csv. Messages never include the API URL, which holds the key."""
+    key = os.environ.get("FRED_API_KEY", "").strip()
+    if key:
+        try:
+            r = requests.get(FRED_API_URL, params=dict(series_id=series_id, api_key=key, file_type="json"), timeout=60)
+            r.raise_for_status()
+            return f"date,{series_id}\n" + "".join(f"{o['date']},{o['value']}\n" for o in r.json()["observations"])
+        except Exception as e:
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            print(f"FRED API failed for {series_id} ({code or type(e).__name__}); trying fredgraph.csv", file=sys.stderr)
+    resp = requests.get(FRED_CSV_URL.format(series_id=series_id), timeout=30)
+    resp.raise_for_status()
+    return resp.text
 
 
 def quarter_to_date(label: str) -> str:
@@ -60,9 +82,7 @@ def read_benchmarks(path: Path) -> dict:
 
 def fetch_recessions() -> list[list[str]]:
     """NBER recession dates from FRED's USREC, same as ../dashboard."""
-    resp = requests.get(FRED_CSV_URL.format(series_id="USREC"), timeout=30)
-    resp.raise_for_status()
-    reader = csv.reader(io.StringIO(resp.text))
+    reader = csv.reader(io.StringIO(fred_csv_text("USREC")))
     next(reader)
     rows = [(r[0], r[1]) for r in reader if len(r) == 2 and r[1] not in (".", "")]
     bands, start, prev_d = [], None, None
